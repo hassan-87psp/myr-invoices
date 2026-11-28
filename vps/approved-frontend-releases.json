@@ -288,6 +288,47 @@
           "new": "myrLhdnNotice('Connection status unavailable',action==='status'?'No connection has been confirmed. Refresh status or contact support.':'The request result is unknown. Refresh status before retrying; do not re-enter credentials until the result is known.',true)"
         }
       ]
+    },
+    {
+      "id": "native-startup-network-v1",
+      "replacements": [
+        {
+          "old": "async function cloudInit(publicOnly){",
+          "new": "function myrStartupTimeout(ms){if(typeof AbortSignal.timeout==='function')return AbortSignal.timeout(ms);const c=new AbortController();setTimeout(()=>c.abort(),ms);return c.signal;}\nfunction myrLazyLegacyAuth(){\n let client=null,pending=null;\n const listeners=new Set();\n const ensure=()=>{\n  if(client)return Promise.resolve(client);\n  if(!pending)pending=(async()=>{\n   if(!window.supabase)await loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js');\n   const auth=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:{persistSession:false,detectSessionInUrl:false}}).auth;\n   for(const cb of listeners)auth.onAuthStateChange(cb);\n   client=auth;return auth;\n  })().finally(()=>{pending=null});\n  return pending;\n };\n return {\n  getSession:async()=> (await ensure()).getSession(),\n  signInWithPassword:async(args)=> (await ensure()).signInWithPassword(args),\n  signOut:async(args)=>{if(pending)await pending;return client?client.signOut(args):{error:null}},\n  onAuthStateChange:cb=>{listeners.add(cb);if(client)client.onAuthStateChange(cb)}\n };\n}\nasync function cloudInit(publicOnly){"
+        },
+        {
+          "old": "if(!window.supabase)await loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js');const client=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:{persistSession:false,detectSessionInUrl:false}});",
+          "new": "const client={auth:myrLazyLegacyAuth()};"
+        },
+        {
+          "old": "if(data.session)await cloudLoad(data.session.user);MYR_SESSION_READY=true",
+          "new": "if(data.session)await cloudLoad(data.session.user,data.session);MYR_SESSION_READY=true"
+        },
+        {
+          "old": "async function cloudLoad(u){if(!u)",
+          "new": "async function cloudLoad(u,verifiedSession){if(!u)"
+        },
+        {
+          "old": "const session=(await SB.auth.getSession()).data.session;\n if(!session)throw new Error('Please sign in');",
+          "new": "const session=verifiedSession?.user?.id===u.id?verifiedSession:(await SB.auth.getSession()).data.session;\n if(!session||session.user?.id!==u.id)throw new Error('Please sign in again');"
+        },
+        {
+          "old": "const r=await fetch(myrNativeBase+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:",
+          "new": "const r=await fetch(myrNativeBase+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',...(path==='me'?{signal:myrStartupTimeout(10000)}:{}),headers:"
+        },
+        {
+          "old": "const response=await fetch('/api/myr/workspace',{headers:myrAuthHeaders(session),cache:'no-store'});",
+          "new": "const response=await fetch('/api/myr/workspace',{headers:myrAuthHeaders(session),cache:'no-store',signal:myrStartupTimeout(15000)});"
+        },
+        {
+          "old": "const accepted=await fetch('/api/myr/team/accept',{method:'POST',headers:myrAuthHeaders(session,true),body:'{}',cache:'no-store'});",
+          "new": "const accepted=await fetch('/api/myr/team/accept',{method:'POST',headers:myrAuthHeaders(session,true),body:'{}',cache:'no-store',signal:myrStartupTimeout(15000)});"
+        },
+        {
+          "old": "const updated=await fetch('/api/myr/workspace',{headers:myrAuthHeaders(session),cache:'no-store'});",
+          "new": "const updated=await fetch('/api/myr/workspace',{headers:myrAuthHeaders(session),cache:'no-store',signal:myrStartupTimeout(15000)});"
+        }
+      ]
     }
   ]
 }
