@@ -1,9 +1,9 @@
 """Private Direct ERP sidecar rehearsal. No deployment or provider access.
 Copy this file and candidate dependencies into a separate private directory;
 use the existing pinned production backend on PYTHONPATH for native auth.
-This release wires the exact private Sandbox grant to the existing encrypted
-vault and provider adapter. Without the grant no credential or provider
-operation is permitted. Production submission is never enabled.
+This release wires native authenticated company ownership to the existing
+encrypted vault and provider adapter. No per-company operator grant is needed.
+Production submission is never enabled.
 """
 from fastapi import FastAPI, HTTPException, Request
 from uuid import UUID
@@ -47,10 +47,14 @@ def direct_pilot_operation(request,body):
         if not row:raise HTTPException(404,"Company unavailable")
         try:
             scope=Scope(str(cid),row[0],row[1])
-            # Native owner and server-side company identity verified above.
-            # The existing pilot validates the exact body and company version,
-            # then verifies the time-limited private grant before opening a vault.
-            result=pilot.handle(scope,profile["id"],row[2],body)
+            # The owner and active company were verified from the server-side
+            # database under lock above. Recheck that exact scope before and
+            # after every vault/provider operation; customer onboarding is
+            # self-service and does not wait for a per-company admin grant.
+            def owner_check(candidate,owner,version):
+                return (candidate==scope and str(owner)==str(profile["id"])
+                        and type(version) is int and version==row[2])
+            result=pilot.handle(scope,profile["id"],row[2],body,approve=owner_check)
             return {**result,"secret_expiry_optional":True}
         except (ValueError,TypeError,KeyError):
             raise HTTPException(409,"Connection setup unavailable or changed. Refresh and contact support if needed.") from None
@@ -60,7 +64,8 @@ def direct_pilot_operation(request,body):
 @api.post("/lhdn/direct-pilot")
 async def direct_pilot(request:Request):
     # This candidate is not exposed by the pinned production backend.
-    # No provider request or vault operation before authentication and grant.
+    # No provider request or vault operation before native authentication and
+    # the server-side owner/company check.
     if request.headers.get("origin")!="https://myrinvoice.com":
         raise HTTPException(403,"Origin rejected")
     if request.headers.get("content-type","").split(";")[0].strip().lower()!="application/json":
@@ -125,8 +130,12 @@ if __name__ == "__main__":
             db.return_value.__enter__.return_value=conn
             result=direct_pilot_operation(request,body)
             own.assert_called_once()
-            scope,uid,version,request_body=handle.call_args.args
+            scope,uid,version,request_body=handle.call_args.args[:4]
+            owner_check=handle.call_args.kwargs["approve"]
             assert (scope.tenant,scope.tin,scope.brn,uid,version,request_body)==(str(cid),"C1234567890","202001234567",owner,3,body)
+            assert owner_check(scope,owner,3) is True
+            assert owner_check(scope,UUID(int=4),3) is False
+            assert owner_check(scope,owner,4) is False
             assert result["available"] is False and result["submission_enabled"] is False
             handle.reset_mock()
             conn.execute.return_value.fetchone.return_value=None

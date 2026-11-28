@@ -1,8 +1,8 @@
-"""Explicit reviewed Sandbox pilot runtime installation.
-No grant is created, no secrets accepted until independent private grant is valid,
-no production submission, database schema, Nginx or core service changes.
-Uses existing atomic service switch and rollback. Guard-only updater remains
-separate and cannot publish this adapter.
+"""Explicit reviewed self-service Direct ERP Sandbox runtime installation.
+No per-company grant is created or required. The native-auth sidecar verifies
+the active company owner before each operation. Production submission, database
+schema, Nginx and core service changes remain outside this release.
+Uses existing atomic service switch and rollback.
 """
 import fcntl, json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -54,7 +54,6 @@ def baseline():
     require(os.getuid()!=0 and out("id","-un").strip()==b"myradmin","Run as myradmin")
     for name in ("production-writes-enabled","native-auth-pilot-enabled"):
         require(private(CONFIG/name)==PIN,"Core release pin changed")
-    require(not (CONFIG/"direct-erp-pilot.json").exists() and not (CONFIG/"direct-erp-pilot.json").is_symlink(),"Active grant requires separate release review")
     require(not STATE.exists() and not STATE.is_symlink(),"Previous update incomplete; recovery review required")
     require(not APPROVAL.exists() and not APPROVAL.is_symlink(),"Clear any guard-only update approval via separate review before changing runtime")
     for unit in (SERVICE,"myr-production-core.service","myr-billing-readonly.service"):
@@ -87,7 +86,7 @@ def assemble(commit,folder):
         require(len(raw)<256000,"Oversized source")
         (folder/name).write_bytes(raw)
     text=(folder/FILES[0]).read_text()
-    require('pilot.handle(scope,profile["id"],row[2],body)' in text and "MYR_DIRECT_SCOPED_ADAPTER_OK" in text,"Reviewed scoped adapter missing")
+    require('pilot.handle(scope,profile["id"],row[2],body,approve=owner_check)' in text and "MYR_DIRECT_SCOPED_ADAPTER_OK" in text,"Reviewed owner-scoped adapter missing")
     env={**os.environ,"PYTHONPATH":str(folder)+":"+str(CORE),"MYR_PRODUCTION_RELEASE":PIN}
     run(PY,"-B",folder/FILES[0],env=env)
     for name in FILES[1:]:run(PY,"-B",folder/name,env=env)
@@ -161,6 +160,6 @@ def main():
             print("MYR_DIRECT_SCOPED_RUNTIME_TESTS_OK")
             return
         deploy(commit)
-        print("MYR_DIRECT_SCOPED_RUNTIME_LIVE_NO_GRANT")
-        print("No credential entry or provider calls until a separate reviewed private Sandbox grant is valid.")
+        print("MYR_DIRECT_SELF_SERVICE_SANDBOX_RUNTIME_LIVE")
+        print("Customer access still requires native sign-in, verified company ownership and Sandbox ERP credentials.")
 if __name__=="__main__":main()

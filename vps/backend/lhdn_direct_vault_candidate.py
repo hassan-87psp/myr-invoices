@@ -130,14 +130,14 @@ class Vault:
             self._write(fd,name,scope,record)
             return self._status(record,now)
     def probe_staged(self,scope,expected,now,approve,probe):
-        """Staged operator orchestration, not a public route.
-        A caller supplies an authorization check and a bounded provider adapter.
+        """Staged owner-scoped orchestration behind the native-auth route.
+        A caller supplies a live owner/company check and a bounded provider adapter.
         A persisted claim precedes any network attempt. An interrupted check
         requires operator review, never an automatic retry. No tokens returned.
         """
         now=utc(now)
-        require(callable(approve) and callable(probe),"Explicit operator approval and adapter required")
-        require(approve(scope) is True,"Pilot approval required")
+        require(callable(approve) and callable(probe),"Company owner check and adapter required")
+        require(approve(scope) is True,"Company owner check failed")
         with self._locked(scope) as (fd,name):
             old=self._read(fd,name,scope);self._revision(old,expected)
             require(old is not None and old["state"]=="pending_identity_review","Pending credential record required")
@@ -145,7 +145,7 @@ class Vault:
             require(not old.get("probe_claim"),"Previous check needs operator review")
             require(not old.get("probe_blocked"),"Previous check needs operator review")
             require(now.timestamp()>=old.get("probe_after",0),"Provider backoff active")
-            if not approve(scope):raise ValueError("Pilot approval required")
+            if not approve(scope):raise ValueError("Company owner check failed")
             # Store a durable claim before releasing the lock or calling the provider.
             claimed={**old,"revision":expected+1,"probe_claim":True,"updated":now.isoformat()}
             self._write(fd,name,scope,claimed)
@@ -165,7 +165,7 @@ class Vault:
             current=self._read(fd,name,scope)
             self._revision(current,expected+1)
             require(current.get("probe_claim") is True,"Verification claim changed")
-            require(approve(scope) is True,"Pilot approval changed")
+            require(approve(scope) is True,"Company owner check changed")
             # A successful login and public lookup do NOT establish issuer ownership.
             record={**current,"revision":expected+2,"probe_claim":False,"probe_blocked":limited,
                     "probe_after":now.timestamp()+120,"last_login_status":login,
