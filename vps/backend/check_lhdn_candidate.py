@@ -7,6 +7,7 @@ class ConnectionTest(unittest.TestCase):
             d=L.configuration_status()
             self.assertTrue(d["credentials_configured"])
             self.assertTrue(d["bridge_reachable"])
+            self.assertEqual(d["intermediary_registration"],"not_verified")
             self.assertFalse(d["provider_login_verified"])
             self.assertFalse(d["submission_enabled"])
     def test_unreviewed(self):
