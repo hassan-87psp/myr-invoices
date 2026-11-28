@@ -20,6 +20,7 @@ def plan(tenant,status,now):
         raise ValueError("Sandbox direct ERP only")
     if status.get("status") not in ("pending_identity_review","expired"):
         return None
+    if status.get("expiry") is None:return None
     expiry=dt.date.fromisoformat(status["expiry"])
     if expiry.isoformat()!=status["expiry"]:
         raise ValueError("Invalid expiry")
@@ -41,6 +42,8 @@ class Tests(unittest.TestCase):
     status={"environment":"sandbox","mode":"direct_erp","status":"pending_identity_review","expiry":"2027-01-31"}
     def at(self,days):
         return dt.datetime(2027,1,31,0,tzinfo=MALAYSIA)-dt.timedelta(days=days)
+    def test_unknown_expiry(self):
+        self.assertIsNone(plan(self.tenant,{**self.status,"expiry":None},self.at(1)))
     def test_thresholds(self):
         for days,expected in [(31,None),(30,"30_days"),(8,"30_days"),(7,"7_days"),(2,"7_days"),(1,"1_day"),(0,"expired"),(-2,"expired")]:
             result=plan(self.tenant,self.status,self.at(days))
