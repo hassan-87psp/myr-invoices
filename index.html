@@ -4608,11 +4608,12 @@ async function buildPayload(inv,co){const json=JSON.stringify(buildUBL(inv,co));
 const LHDN={base(co){const u=(co.lhdn.proxyUrl||'').trim()||(CLOUD?(CFG.lhdnFunctionUrl||CFG.supabaseUrl.replace(/\/+$/,'')+'/functions/v1/lhdn'):'');return u.replace(/\/+$/,'')},
  async headers(co,invId){const h={'Content-Type':'application/json','X-MYR-Environment':co.lhdn.env,'X-MYR-OnBehalfOf':(co.tin||'').toUpperCase(),'X-MYR-Company':co.id};if(invId)h['X-MYR-Invoice']=invId;if(CLOUD&&SB){const {data}=await SB.auth.getSession();if(data.session)h.Authorization='Bearer '+data.session.access_token;h.apikey=CFG.supabaseAnonKey}return h},
  async call(co,method,path,body,invId){const b=this.base(co);if(!b)throw Object.assign(new Error('LHDN backend is not connected. Configure it in Integrations.'),{kind:'config'});
+  const canRetry = method === 'GET';
   for(let attempt=0;attempt<5;attempt++){let res;
    try{res=await fetch(b+'/lhdn'+path,{method,headers:await this.headers(co,invId),body:body?JSON.stringify(body):undefined})}
-   catch(e){if(attempt<2){await sleep(1000*2**attempt);continue}throw Object.assign(new Error('Network error — could not reach the LHDN backend.'),{kind:'transport'})}
-   if(res.status===429){const ra=Math.min(+res.headers.get('Retry-After')||2**attempt*2,60);co.lhdn.incidents.unshift({at:new Date().toISOString(),type:'429',detail:'Rate limited on '+path+'; waited '+ra+'s'});co.lhdn.incidents.length=Math.min(co.lhdn.incidents.length,100);await sleep(ra*1000);continue}
-   if(res.status>=500&&attempt<3){await sleep(1500*2**attempt);continue}
+   catch(e){if(canRetry&&attempt<2){await sleep(1000*2**attempt);continue}throw Object.assign(new Error('Network error — could not reach the LHDN backend.'),{kind:'transport'})}
+   if(canRetry&&res.status===429){const ra=Math.min(+res.headers.get('Retry-After')||2**attempt*2,60);co.lhdn.incidents.unshift({at:new Date().toISOString(),type:'429',detail:'Rate limited on '+path+'; waited '+ra+'s'});co.lhdn.incidents.length=Math.min(co.lhdn.incidents.length,100);await sleep(ra*1000);continue}
+   if(canRetry&&res.status>=500&&attempt<3){await sleep(1500*2**attempt);continue}
    const txt=await res.text();let data=null;try{data=txt?JSON.parse(txt):null}catch(e){data={raw:txt.slice(0,500)}}
    const msg=data&&(data.error?.message||data.error?.details?.[0]?.message||data.message||data.error_description||(typeof data.error==='string'?data.error:''));
    if(res.status===401||res.status===403){co.lhdn.health='auth_error';throw Object.assign(new Error(msg||'Authorization failed — check intermediary permission for this taxpayer.'),{kind:'auth',status:res.status,data})}
@@ -4630,24 +4631,31 @@ async function submitInvoice(id){const co=CO();const inv=co.invoices.find(i=>i.i
  if(BUSY.has(id))return;
  const pl=planOf(co);if(usageNow(co)>=pl.docs)return toast('Monthly document limit reached for the '+pl.id+' plan. Upgrade in Billing.','err');
  let built;try{built=await buildPayload(inv,co)}catch(e){return toast(e.message,'err')}
+ if(CO()?.id!==co.id || BUSY.has(id))return;
+ if(myrECUncertain(inv))return toast('Check the previous submission in MyInvois before sending this invoice again.','warn');
  const last=inv.lhdn.attempts[inv.lhdn.attempts.length-1];
  if(last&&last.hash===built.payload.documents[0].documentHash&&last.result==='accepted')return toast('Identical document already accepted — refreshing status instead.','warn'),refreshStatus(id);
  const att={id:uuid(),at:new Date().toISOString(),hash:built.payload.documents[0].documentHash,env:co.lhdn.env};inv.lhdn.attempts.push(att);
  if(!LHDN.base(co)){inv.appStatus='Submission Queued';att.result='queued';att.detail='Backend not connected — nothing was sent to LHDN';tl(inv,'Queued for submission. Nothing was sent: LHDN backend not connected.');audit(co,'invoice.queue',inv.number);save();toast('Queued. Connect the LHDN backend in Integrations to send it.','warn');return rerender()}
  BUSY.add(id);toast('Submitting '+inv.number+' to LHDN '+co.lhdn.env+'…');rerender();
  try{const d=await LHDN.call(co,'POST','/api/v1.0/documentsubmissions',built.payload,inv.id);
-  inv.lhdn.submissionUid=d?.submissionUid||'';att.submissionUid=inv.lhdn.submissionUid;
-  const acc=(d?.acceptedDocuments||[]).find(a=>a.invoiceCodeNumber===inv.number)||(d?.acceptedDocuments||[])[0];const rej=(d?.rejectedDocuments||[]).find(a=>a.invoiceCodeNumber===inv.number)||(d?.rejectedDocuments||[])[0];
-  if(acc){inv.lhdn.uuid=acc.uuid;inv.lhdn.status='Submitted';inv.lhdn.errors=[];inv.appStatus='Submitted';att.result='accepted';co.lhdn.lastOk=new Date().toISOString();countUsage(co);tl(inv,'Accepted for processing by LHDN (Submission UID '+inv.lhdn.submissionUid+'). Waiting for validation.')}
+  const receipt = d?.submissionUid || d?.submissionUID;
+  const accepted = d?.acceptedDocuments;
+  const rejected = d?.rejectedDocuments;
+  const acc = Array.isArray(accepted) && accepted.length===1 && accepted[0]?.invoiceCodeNumber===inv.number && accepted[0].uuid && typeof receipt==='string' && receipt && Array.isArray(rejected) && !rejected.length ? accepted[0] : null;
+  const rej = Array.isArray(rejected) && rejected.length===1 && rejected[0]?.invoiceCodeNumber===inv.number && Array.isArray(accepted) && !accepted.length ? rejected[0] : null;
+  if(acc){inv.lhdn.submissionUid=receipt;att.submissionUid=receipt;inv.lhdn.uuid=acc.uuid;inv.lhdn.status='Submitted';inv.lhdn.errors=[];inv.appStatus='Submitted';att.result='accepted';co.lhdn.lastOk=new Date().toISOString();countUsage(co);tl(inv,'Accepted for processing by LHDN (Submission UID '+inv.lhdn.submissionUid+'). Waiting for validation.')}
   else if(rej){inv.lhdn.status='Invalid';inv.lhdn.errors=flattenErr(rej.error,'Submission');inv.appStatus='Ready';att.result='rejected';tl(inv,'Rejected at submission: '+(rej.error?.message||'see errors'))}
   else{att.result='unknown';tl(inv,'Unexpected LHDN response — use Refresh status to reconcile.')}
  }catch(e){att.result=e.kind;att.detail=e.message;inv.lhdn.lastError={kind:e.kind,message:e.message,at:new Date().toISOString()};tl(inv,'Submission failed ('+e.kind+'): '+e.message);toast(e.message,'err')}
  finally{BUSY.delete(id);audit(co,'invoice.submit',inv.number+' → '+(att.result||'?'));save();rerender()}
- if(inv.lhdn.status==='Submitted')pollStatus(id)}
-async function pollStatus(id){for(const ms of [3000,5000,8000,13000,21000,34000]){await sleep(ms);const co=CO();const inv=co?.invoices.find(i=>i.id===id);if(!inv||inv.lhdn.status!=='Submitted')return;await refreshStatus(id,true);if(inv.lhdn.status!=='Submitted')return}}
+ if(inv.lhdn.status==='Submitted')pollStatus(id,co.id)}
+async function pollStatus(id,companyId){for(const ms of [3000,5000,8000,13000,21000,34000]){await sleep(ms);const co=CO();if(co?.id!==companyId)return;const inv=co?.invoices.find(i=>i.id===id);if(!inv||inv.lhdn.status!=='Submitted')return;await refreshStatus(id,true);if(inv.lhdn.status!=='Submitted')return}}
 async function refreshStatus(id,quiet){const co=CO();const inv=co.invoices.find(i=>i.id===id);if(!inv)return;
  if(!inv.lhdn.submissionUid&&!inv.lhdn.uuid)return toast('Nothing to reconcile yet.','warn');
- try{if(inv.lhdn.submissionUid){const s=await LHDN.call(co,'GET','/api/v1.0/documentsubmissions/'+encodeURIComponent(inv.lhdn.submissionUid)+'?pageNo=1&pageSize=100',null,inv.id);const doc=(s?.documentSummary||[]).find(x=>x.uuid===inv.lhdn.uuid)||(s?.documentSummary||[]).find(x=>x.internalId===inv.number);if(doc)applySummary(inv,doc)}
+ try{if(inv.lhdn.submissionUid){const s=await LHDN.call(co,'GET','/api/v1.0/documentsubmissions/'+encodeURIComponent(inv.lhdn.submissionUid)+'?pageNo=1&pageSize=100',null,inv.id);const matches=(s?.documentSummary||[]).filter(row=>row.submissionUid===inv.lhdn.submissionUid && row.internalId===inv.number && row.issuerTin===co.tin && row.uuid && (!inv.lhdn.uuid||row.uuid===inv.lhdn.uuid));
+  if(matches.length!==1)throw new Error('MyInvois returned no unique match for this invoice.');
+  const doc=matches[0];if(doc)applySummary(inv,doc)}
   if(['Invalid','Valid'].includes(inv.lhdn.status)&&inv.lhdn.uuid)await fetchDetails(co,inv);
   if(!quiet)toast('Official status: '+(inv.lhdn.status==='Submitted'?'Processing':inv.lhdn.status));
  }catch(e){tl(inv,'Status check failed: '+e.message);if(!quiet)toast(e.message,'err')}
