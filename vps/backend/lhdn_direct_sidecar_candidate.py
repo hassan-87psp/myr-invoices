@@ -50,7 +50,8 @@ def direct_pilot_operation(request,body):
             # Native owner and server-side company identity verified above.
             # The existing pilot validates the exact body and company version,
             # then verifies the time-limited private grant before opening a vault.
-            return pilot.handle(scope,profile["id"],row[2],body)
+            result=pilot.handle(scope,profile["id"],row[2],body)
+            return {**result,"secret_expiry_optional":True}
         except (ValueError,TypeError,KeyError):
             raise HTTPException(409,"Connection setup unavailable or changed. Refresh and contact support if needed.") from None
         except Exception:
