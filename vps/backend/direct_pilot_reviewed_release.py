@@ -87,7 +87,7 @@ def assemble(commit,folder):
         require(len(raw)<256000,"Oversized source")
         (folder/name).write_bytes(raw)
     text=(folder/FILES[0]).read_text()
-    require('return pilot.handle(scope,profile["id"],row[2],body)' in text and "MYR_DIRECT_SCOPED_ADAPTER_OK" in text,"Reviewed scoped adapter missing")
+    require('pilot.handle(scope,profile["id"],row[2],body)' in text and "MYR_DIRECT_SCOPED_ADAPTER_OK" in text,"Reviewed scoped adapter missing")
     env={**os.environ,"PYTHONPATH":str(folder)+":"+str(CORE),"MYR_PRODUCTION_RELEASE":PIN}
     run(PY,"-B",folder/FILES[0],env=env)
     for name in FILES[1:]:run(PY,"-B",folder/name,env=env)

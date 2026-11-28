@@ -8,13 +8,13 @@ import json
 import os
 import stat
 import subprocess
+import sys
 from pathlib import Path
 from uuid import UUID
 
 H=Path.home()
 PIN="4942c9562c5012c75ab75c10f116fefae039d48a"
 RUNTIME="faf40ae580af66bb114edbc4f2932e470c4f2743"
-SIDE=H/"myr-backend-releases/direct-erp-guard"/RUNTIME
 CONFIG=H/".config/myrinvoice"
 GRANT=CONFIG/"direct-erp-pilot.json"
 
@@ -29,8 +29,15 @@ def main():
     os.umask(0o077)
     need(os.getuid()!=0 and subprocess.check_output(["id","-un"],text=True).strip()=="myradmin","Run as myradmin")
     need(os.environ.get("MYR_PRODUCTION_RELEASE")==PIN,"Incorrect core release environment")
-    current=subprocess.check_output(["systemctl","--user","show","myr-direct-erp-guard.service","-p","WorkingDirectory","--value"],text=True).strip()
-    need(Path(current)==SIDE and active("myr-direct-erp-guard.service"),"Expected scoped runtime is not active")
+    from direct_pilot_reviewed_release import current, run, validate_commit, verify_folder
+    need(len(sys.argv)<=2,"Supply at most one reviewed scoped release SHA")
+    runtime=sys.argv[1] if len(sys.argv)==2 else RUNTIME
+    validate_commit(runtime)
+    run("git","-C",H/"myr-invoices","merge-base","--is-ancestor",RUNTIME,runtime)
+    live=current()
+    need(live.name==runtime and active("myr-direct-erp-guard.service"),"Expected scoped runtime is not active")
+    verify_folder(live,runtime)
+    sys.path.insert(0,str(live))
     need(active("myr-direct-vault-backup.timer"),"Local encrypted snapshot timer is not active")
     private(CONFIG,True)
     need(not GRANT.exists() and not GRANT.is_symlink(),"Existing grant requires review; not overwritten")
@@ -74,6 +81,7 @@ def main():
     need(input("Confirm owner permission, Sandbox portal access, independent recovery success and limited pilot recovery risk. Type APPROVE: ").strip()=="APPROVE","Approval cancelled")
     with (Path("/var/www/myrinvoice.com/auto/deploy.lock")).open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        need(current()==live and active("myr-direct-erp-guard.service"),"Scoped runtime changed during approval")
         need(not GRANT.exists() and not GRANT.is_symlink(),"Grant already exists")
         need(not list(pilot.ROOT.glob("*.bin")),"Existing vault records require review")
         with connect() as conn:
