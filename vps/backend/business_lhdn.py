@@ -43,7 +43,7 @@ def bridge(payload,timeout=6):
 def configuration_status():
     code,d=bridge({"action":"configuration_status","environment":"production"})
     ok=code==200 and d.get("ok") is True
-    return {"mode":"central_intermediary","environment":"production","bridge_reachable":ok,"credentials_configured":d.get("configured") is True if ok else None,"connection_check_enabled":d.get("connection_check_enabled") is True if ok else False,"intermediary_registration":"owner_confirmed","provider_login_verified":False,"submission_enabled":False}
+    return {"mode":"central_intermediary","environment":"production","bridge_reachable":ok,"credentials_configured":d.get("configured") is True if ok else None,"connection_check_enabled":d.get("connection_check_enabled") is True if ok else False,"intermediary_registration":"not_verified","provider_login_verified":False,"submission_enabled":False}
 def customer_context():
     return {"mode":"central_intermediary","environment":"production","intermediary":public_identity(),"submission_enabled":False,"pilot_only":True}
 def approved_target(cid,tin,brn,environment):
