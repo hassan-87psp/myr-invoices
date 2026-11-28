@@ -397,6 +397,19 @@
           "new": "(!can('Manage Settings')||!ready||co.demo?'disabled':'')+' onclick=\"myrCentralCheck(this)\">Check existing authorization</button>"
         }
       ]
+    },
+    {
+      "id": "lhdn-direct-optional-expiry-v1",
+      "replacements": [
+        {
+          "old": "Secret expiry date (from your portal)<input class=\"inp\" name=\"expiry\" type=\"date\" required>",
+          "new": "Secret expiry date'+(result.secret_expiry_optional===true?' (optional)':' (from your portal)')+'<input class=\"inp\" name=\"expiry\" type=\"date\"'+(result.secret_expiry_optional===true?'':' required')+'>"
+        },
+        {
+          "old": "Object.assign(extra,{client_id:form.elements.client_id.value,client_secret:form.elements.client_secret.value,expiry:form.elements.expiry.value,consent:true});",
+          "new": "Object.assign(extra,{client_id:form.elements.client_id.value,client_secret:form.elements.client_secret.value,consent:true});\n  if(form.elements.expiry.value)extra.expiry=form.elements.expiry.value;"
+        }
+      ]
     }
   ]
 }
