@@ -44,7 +44,7 @@ def handle(scope,owner,version,body,approve=allowed,open_vault=vault,probe=provi
     require(isinstance(body,dict),"Invalid request")
     action=body.get("action")
     fields={"status":{"action","p_company_id","p_version"},"save":{"action","p_company_id","p_version","revision","client_id","client_secret","expiry","consent"},"verify":{"action","p_company_id","p_version","revision"},"disconnect":{"action","p_company_id","p_version","revision"}}
-    require(isinstance(action,str) and action in fields and set(body)==fields[action],"Invalid request")
+    require(isinstance(action,str) and action in fields and (set(body)==fields[action] or action=="save" and set(body)==fields[action]-{"expiry"}),"Invalid request")
     require(body["p_company_id"]==scope.tenant and type(body["p_version"]) is int and body["p_version"]==version,"Company revision changed")
     if not approve(scope,owner,version):return unavailable()
     v=open_vault()
@@ -55,7 +55,7 @@ def handle(scope,owner,version,body,approve=allowed,open_vault=vault,probe=provi
     if action=="disconnect":return {**v.disconnect(scope,revision,clock()),"available":True}
     if action=="save":
         require(body["consent"] is True,"Explicit owner consent required")
-        result=v.stage(scope,body["client_id"],body["client_secret"],body["expiry"],revision,clock())
+        result=v.stage(scope,body["client_id"],body["client_secret"],body.get("expiry"),revision,clock())
         revision=result["revision"]
         # Automatically perform a bounded verification after staging. If a
         # previously persisted rate limit/review prevents it, retain pending status.
@@ -96,6 +96,12 @@ class PilotTests(unittest.TestCase):
         self.assertFalse(x["submission_enabled"]);self.assertNotIn("synthetic-secret",str(x))
         self.probe.assert_called_once()
         self.assertEqual(self.call("disconnect",revision=3)["status"],"disconnected")
+        self.probe.assert_called_once()
+    def test_missing_expiry(self):
+        x=self.call("save",revision=0,client_id="synthetic-id",client_secret="synthetic-secret",consent=True)
+        self.assertIsNone(x["expiry"])
+        self.assertEqual(x["last_login_status"],"login_verified")
+        self.assertFalse(x["submission_enabled"])
         self.probe.assert_called_once()
     def test_consent_and_stale_revision(self):
         with self.assertRaises(ValueError):self.save(consent=False)
