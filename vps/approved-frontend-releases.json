@@ -329,6 +329,39 @@
           "new": "const updated=await fetch('/api/myr/workspace',{headers:myrAuthHeaders(session),cache:'no-store',signal:myrStartupTimeout(15000)});"
         }
       ]
+    },
+    {
+      "id": "workspace-startup-processing-v1",
+      "replacements": [
+        {
+          "old": "<script src=\"config.js\"></script>\n<script src=\"concurrency.js\"></script>",
+          "new": "<!-- Configuration scripts load before the app entry point, not in the document head. -->"
+        },
+        {
+          "old": "<script>\n'use strict';\n/* ================= Config ================= */",
+          "new": "<script src=\"config.js\"></script>\n<script src=\"concurrency.js\"></script>\n<script>\n'use strict';\n/* ================= Config ================= */"
+        },
+        {
+          "old": "async function cloudLoad(u,verifiedSession){",
+          "new": "function myrGroupCompanyRows(records){\n const by=new Map();\n for(const row of records||[]){const id=row.company_id;if(!by.has(id))by.set(id,[]);by.get(id).push(row)}\n return by;\n}\nasync function cloudLoad(u,verifiedSession){"
+        },
+        {
+          "old": " DB.companies=rows.map(r=>{const co=Object.assign(newCompany({}),r.data||{});",
+          "new": " const membersByCompany=myrGroupCompanyRows(mem.data),docsByCompany=myrGroupCompanyRows(docs.data),linksByCompany=myrGroupCompanyRows(links.data);\n DB.companies=rows.map(r=>{const co=Object.assign(newCompany({}),r.data||{});"
+        },
+        {
+          "old": "(mem.data||[]).filter(m=>m.company_id===r.id&&m.status!=='removed')",
+          "new": "(membersByCompany.get(r.id)||[]).filter(m=>m.status!=='removed')"
+        },
+        {
+          "old": "mergeOfficial(co,(docs.data||[]).filter(d=>d.company_id===r.id));const ls=(links.data||[]).filter(l=>l.company_id===r.id);",
+          "new": "mergeOfficial(co,docsByCompany.get(r.id)||[]);const ls=linksByCompany.get(r.id)||[];"
+        },
+        {
+          "old": "try{await cloudLoad(data.user)}",
+          "new": "try{await cloudLoad(data.user,data.session)}"
+        }
+      ]
     }
   ]
 }
