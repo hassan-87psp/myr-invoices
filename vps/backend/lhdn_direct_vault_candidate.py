@@ -108,13 +108,13 @@ class Vault:
         consent, read current TIN/BRN server-side and enforce pilot approval.
         """
         now=utc(now);client_id,client_secret=credentials(client_id,client_secret)
-        end=date_value(expiry)
+        end=None if expiry is None or expiry=='' else date_value(expiry)
         local=now.astimezone(dt.timezone(dt.timedelta(hours=8))).date()
-        require(local<end<=local+dt.timedelta(days=1097),"Expiry must be in the future, within three years")
+        require(end is None or local<end<=local+dt.timedelta(days=1097),"Expiry must be in the future, within three years")
         with self._locked(scope) as (fd,name):
             old=self._read(fd,name,scope);self._revision(old,expected)
             require(not (old and old.get("probe_claim")),"Previous verification needs review before replacement")
-            record={"revision":expected+1,"client_id":client_id,"client_secret":client_secret,"expiry":end.isoformat(),"state":"pending_identity_review","updated":now.isoformat(),
+            record={"revision":expected+1,"client_id":client_id,"client_secret":client_secret,"expiry":end.isoformat() if end is not None else None,"state":"pending_identity_review","updated":now.isoformat(),
                     "probe_after":old.get("probe_after",0) if old else 0,"probe_blocked":bool(old and old.get("probe_blocked"))}
             self._write(fd,name,scope,record)
             return self._status(record,now)
@@ -177,6 +177,7 @@ class Vault:
         if record is None:return out
         out.update(revision=record["revision"],status=record["state"],last_login_status=record.get("last_login_status"),tin_brn_lookup_verified=record.get("tin_brn_lookup_verified") is True,verification_review_required=bool(record.get("probe_claim") or record.get("probe_blocked")))
         if record["state"]=="disconnected":return out
+        if record["expiry"] is None:return out
         expiry=date_value(record["expiry"])
         local=utc(now).astimezone(dt.timezone(dt.timedelta(hours=8))).date()
         days=(expiry-local).days
@@ -235,6 +236,20 @@ class VaultTests(unittest.TestCase):
         self.assertIsNone(status["expiry"])
         with self.assertRaises(ValueError):self.store(2)
         self.assertEqual(self.store(3)["revision"],4)
+    def test_optional_expiry(self):
+        self.expiry=None
+        result=self.store()
+        self.assertIsNone(result["expiry"])
+        self.assertIsNone(result["days_remaining"])
+        self.assertIsNone(result["reminder_stage"])
+        self.assertEqual(result["status"],"pending_identity_review")
+        result=self.v.probe_staged(self.s,1,self.now,lambda s:True,lambda *a:{"environment":"sandbox","mode":"direct_erp","login_status":"login_verified","tin_brn_lookup_verified":True,"issuer_binding_verified":False,"submission_enabled":False})
+        self.assertEqual(result["last_login_status"],"login_verified")
+        self.assertFalse(result["submission_enabled"])
+        self.assertIsNone(result["expiry"])
+        self.assertEqual(self.v.disconnect(self.s,3,self.now)["status"],"disconnected")
+        self.assertIsNone(self.v.stage(self.s,"id","secret","",4,self.now)["expiry"])
+        with self.assertRaises(ValueError):self.v.stage(self.s,"id","secret","invalid",5,self.now)
     def test_expiry(self):
         self.store()
         for days,stage in [(31,None),(30,"30_days"),(7,"7_days"),(1,"1_day"),(0,"expired")]:
