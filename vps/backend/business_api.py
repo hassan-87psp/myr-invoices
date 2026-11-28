@@ -363,7 +363,7 @@ def direct_pilot_operation(request,body):
     with connect() as conn:
         profile=identity(conn,request)
         owner_company(conn,profile,cid,lock=True)
-        # Hold current owner and company locks for this bounded pilot operation.
+        # Hold current owner and company locks for this bounded Sandbox operation.
         row=conn.execute("""SELECT c.tin,c.data->>'brn',c.version
             FROM myr_native.companies c JOIN myr_native.users u ON u.id=%s
             WHERE c.id=%s AND c.status='active' AND u.disabled=false
@@ -374,7 +374,13 @@ def direct_pilot_operation(request,body):
         if not row:raise HTTPException(404,"Company unavailable")
         try:
             scope=Scope(str(cid),row[0],row[1])
-            return pilot.handle(scope,profile["id"],row[2],body)
+            # This authenticated, database-backed check replaces the old
+            # per-company operator grant. The candidate rechecks it before
+            # and after credential/provider operations.
+            def owner_check(candidate,owner,version):
+                return (candidate==scope and str(owner)==str(profile["id"])
+                        and type(version) is int and version==row[2])
+            return pilot.handle(scope,profile["id"],row[2],body,approve=owner_check)
         except (ValueError,TypeError,KeyError):
             raise HTTPException(409,"Connection setup unavailable or changed. Refresh and contact support if needed.") from None
         except Exception:
