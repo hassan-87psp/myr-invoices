@@ -1,8 +1,9 @@
 """Private Direct ERP sidecar rehearsal. No deployment or provider access.
 Copy this file and candidate dependencies into a separate private directory;
 use the existing pinned production backend on PYTHONPATH for native auth.
-This release is deliberately guard-only; credential entry and all provider
-operations remain hard-disabled. Do not route public traffic yet.
+This release wires the exact private Sandbox grant to the existing encrypted
+vault and provider adapter. Without the grant no credential or provider
+operation is permitted. Production submission is never enabled.
 """
 from fastapi import FastAPI, HTTPException, Request
 from uuid import UUID
@@ -46,7 +47,10 @@ def direct_pilot_operation(request,body):
         if not row:raise HTTPException(404,"Company unavailable")
         try:
             scope=Scope(str(cid),row[0],row[1])
-            return pilot.unavailable()  # Hard-disabled: separate vault/grant release required.
+            # Native owner and server-side company identity verified above.
+            # The existing pilot validates the exact body and company version,
+            # then verifies the time-limited private grant before opening a vault.
+            return pilot.handle(scope,profile["id"],row[2],body)
         except (ValueError,TypeError,KeyError):
             raise HTTPException(409,"Connection setup unavailable or changed. Refresh and contact support if needed.") from None
         except Exception:
@@ -101,5 +105,34 @@ if __name__ == "__main__":
             ):
                 code, _ = await harness.request(method,path,{},token=token,extra_headers=headers)
                 assert code == expected, (method,path,code,expected)
+        from unittest.mock import MagicMock
+        from types import SimpleNamespace
+        from uuid import UUID
+        import lhdn_direct_pilot_candidate as pilot
+        cid=UUID("00000000-0000-4000-8000-000000000001")
+        owner=UUID("00000000-0000-4000-8000-000000000002")
+        request=SimpleNamespace(cookies={native.COOKIE:"synthetic"},headers={})
+        conn=MagicMock()
+        conn.execute.return_value.fetchone.return_value=("C1234567890","202001234567",3)
+        body={"action":"status","p_company_id":str(cid),"p_version":3}
+        with patch.object(module,"native_enabled",return_value=True), \
+             patch.object(module,"require_cutover"), \
+             patch.object(module,"connect") as db, \
+             patch.object(module,"identity",return_value={"id":owner}), \
+             patch.object(module,"owner_company") as own, \
+             patch.object(pilot,"handle",return_value=pilot.unavailable()) as handle:
+            db.return_value.__enter__.return_value=conn
+            result=direct_pilot_operation(request,body)
+            own.assert_called_once()
+            scope,uid,version,request_body=handle.call_args.args
+            assert (scope.tenant,scope.tin,scope.brn,uid,version,request_body)==(str(cid),"C1234567890","202001234567",owner,3,body)
+            assert result["available"] is False and result["submission_enabled"] is False
+            handle.reset_mock()
+            conn.execute.return_value.fetchone.return_value=None
+            try:direct_pilot_operation(request,body)
+            except HTTPException as e:assert e.status_code==404
+            else:raise AssertionError("Inactive company accepted")
+            handle.assert_not_called()
+        print("MYR_DIRECT_SCOPED_ADAPTER_OK")
         print("MYR_DIRECT_SIDECAR_GUARDS_OK")
     asyncio.run(run())
