@@ -65,7 +65,16 @@ def db_audit():
                            FROM pg_roles WHERE rolname=current_user""").fetchone()
             tables=c.execute("""SELECT count(*) FROM pg_tables WHERE schemaname='myr_native'""").fetchone()[0]
             intent=c.execute("SELECT to_regclass('myr_native.lhdn_submission_intents') IS NOT NULL").fetchone()[0]
-            return {"identity_ok":True,"native_table_count":tables,"superuser":r[0],
+            public_relations=c.execute("""SELECT count(DISTINCT t.oid) FROM pg_class t
+                JOIN pg_namespace n ON n.oid=t.relnamespace
+                CROSS JOIN LATERAL aclexplode(COALESCE(t.relacl,acldefault('r',t.relowner))) a
+                WHERE n.nspname='myr_native' AND t.relkind IN ('r','p','v','m') AND a.grantee=0""").fetchone()[0]
+            public_definers=c.execute("""SELECT count(DISTINCT p.oid) FROM pg_proc p
+                JOIN pg_namespace n ON n.oid=p.pronamespace
+                CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a
+                WHERE n.nspname='myr_native' AND p.prosecdef AND a.grantee=0 AND a.privilege_type='EXECUTE'""").fetchone()[0]
+            return {"identity_ok":True,"native_table_count":tables,"public_relation_grant_count":public_relations,
+                    "public_security_definer_count":public_definers,"superuser":r[0],
                     "create_database":r[1],"create_role":r[2],"bypass_rls":r[3],
                     "production_intent_table_present":intent}
     except Exception:return {"identity_ok":None,"check_failed":True}
