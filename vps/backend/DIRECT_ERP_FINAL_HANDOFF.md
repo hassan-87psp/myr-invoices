@@ -5,18 +5,15 @@
 - Operator VPS output confirmed the guard-only sidecar and reviewed updater timer, empty encrypted vault provisioning, local recovery rehearsal, SHA256 match of the laptop recovery copy, and local daily encrypted snapshot timer.
 - These checks do not establish real LHDN issuer identity, independent host recovery, real email delivery or production submission.
 
-## One server preparation command (no provider or email activity)
-Run as myradmin in the existing VPS checkout:
-```bash
-cd ~/myr-invoices && git fetch origin direct-erp-sidecar-rehearsal && git show 2ae4baeab84d0f6cac47eb62294a3595baca86a1:vps/stage-direct-reminder-scheduler.sh | bash -s -- --stage-disabled
-```
-This stages the exact reviewed reminder runtime and disabled timer. It does not enable the timer, write a grant, change the live auth gateway or send email. An already staged installation must be inspected rather than overwritten.
+## Consolidated source release
+The reconciliation commit includes both original draft histories while retaining current main's vault, pilot, transport, frontend security and billing fixes. The sidecar can handle only owner-scoped status, save, verify and disconnect. All document actions are blocked; neither a direct document transport nor a vault document session is included. There is no per-company manual onboarding grant. Single-process owner/global throttles supplement the existing per-company durable vault protection; multi-instance limits still require review.
+The source merge does not install any service or authorize a provider call.
 
-## External release gates
-1. Recover the encrypted key from the laptop copy on an independent trusted host using the separately retained passphrase. Verify synthetic encrypted-record restore; configure protected offsite snapshots, retention and outbox recovery. Do not copy the raw key or passphrase into source or chat.
-2. Obtain one actual authorized Sandbox company owner and verified provider issuer binding. The current direct sidecar is hard-disabled. OAuth plus public TIN lookup is not binding. A separate reviewed release must enforce scoped grant, native authentication, owner consent, distributed throttling, revocation and rotation before accepting credentials. No silent Easy/Direct fallback or mode switch.
-3. Deploy and test the independently gated Sandbox reminder mail event and explicitly opted-in verified owner schedule. Preserve existing account mail behavior. The job must remain disabled without a valid opt-in grant.
-4. Exercise a real Sandbox submission and trusted receipt polling. Only a matching Valid status with verified identifiers may supply the QR payload. Sandbox must not update production records. Production routing, signing, provider authorization and rollback must be reviewed separately.
+## Operator sequence
+1. Review the exact consolidated commit's CI and verify independent encrypted key recovery, offsite retention and local vault permissions. Existing guard-only deployment and pinned core are unchanged.
+2. Fetch the exact reviewed commit. Run the existing VPS read-only launch and pilot preflights first, then use `direct_pilot_reviewed_release.py --stage <exact-reviewed-commit-sha>` in the installed Python environment. The stage checks current guard/service health and assembles a temporary candidate with offline tests. Do not substitute a moving branch or blindly overwrite an installed service.
+3. Only after recovery, proxy timeout and pinned-runtime review, explicitly approve the separate connection-only installation. It uses the existing service switch and rollback. Verify real native owner login, save/verify/disconnect and actual Sandbox credentials with the authorized company. OAuth/TIN lookup is not independent issuer binding.
+4. Keep expiry mail scheduling disabled until opted-in recipient, reviewed mail gateway and actual delivery are verified. Expiry is optional, so unknown dates never trigger reminders.
+5. Enable no invoice operations until an issuer-bound, isolated durable submission release is separately reviewed. Real acceptance, polling, cancellation, document version/signing and production authorization remain external release gates.
 
-## Release decision
-The code is an offline-tested candidate, not a completed production release. Keep PR #14 draft; do not merge or publish automatically while activation and recovery gates remain open. No further repetitive synthetic tests are required merely to restate the existing evidence; any new test must cover a specific new change or missing acceptance requirement.
+No live actions or provider requests were performed by this GitHub-only reconciliation.
