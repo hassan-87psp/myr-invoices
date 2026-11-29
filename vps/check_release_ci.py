@@ -354,6 +354,49 @@ if(myrLhdnNotice('Wait','Try again',true).indexOf('myrDirectRefresh()')<0)throw 
     run("node","-",input=fixture+js+tests,text=True)
     print("MYR_PREMIUM_LHDN_UI_OK",flush=True)
 
+def invoice_receipt_check():
+    html=(ROOT/"index.html").read_text()
+    js=html[html.index("const LHDN={base("):html.index("/* ================= Cloud (Supabase) data layer")]
+    fixture=r"""
+const CLOUD=false,SB=null,CFG={};
+const inv={id:'invoice-1',number:'INV-1',appStatus:'Submitted',lhdn:{status:'Submitted',uuid:'DOC1',submissionUid:'SUB1',longId:'',attempts:[],errors:[]}};
+const co={id:'company-1',tin:'C1234567890',invoices:[inv],lhdn:{proxyUrl:'https://synthetic.invalid',env:'sandbox',incidents:[]}};
+let current=co, calls=0, response, networkFailure=false, timers=0;
+const CO=()=>current, toast=()=>{}, tl=()=>{}, save=()=>{}, rerender=()=>{}, sleep=async()=>{timers++};
+const fetch=async()=>{calls++;if(networkFailure)throw Error('offline');return response};
+"""
+    tests=r"""
+(async()=>{
+networkFailure=true;
+try{await LHDN.call(co,'POST','/api/v1.0/documentsubmissions',{},inv.id);throw Error('Expected rejection')}catch(e){if(e.kind!=='transport')throw e}
+if(calls!==1||timers!==0)throw Error('Write must not retry');
+calls=0;try{await LHDN.call(co,'GET','/example',null,inv.id)}catch(e){}
+if(calls!==3||timers!==2)throw Error('Read retry regression');
+networkFailure=false;
+const correct={uuid:'DOC1',submissionUid:'SUB1',internalId:'INV-1',issuerTin:co.tin,status:'Valid',longId:'LINK1'};
+const originalCall=LHDN.call;
+for(const bad of [{...correct,uuid:'OTHER'},{...correct,issuerTin:'C999'},{...correct,internalId:'OTHER'},{...correct,submissionUid:'OTHER'},{...correct,status:'Unexpected'}]){
+    LHDN.call=async()=>bad;
+    await fetchDetails(co,inv);
+    if(inv.lhdn.status!=='Submitted'||inv.lhdn.longId)throw Error('Mismatched details modified invoice');
+}
+LHDN.call=async()=>({submissionUid:'WRONG',documentSummary:[correct]});
+await refreshStatus(inv.id,true);
+if(inv.lhdn.status!=='Submitted')throw Error('Wrong submission envelope accepted');
+LHDN.call=async()=>({submissionUid:'SUB1',documentSummary:[correct,correct]});
+await refreshStatus(inv.id,true);
+if(inv.lhdn.status!=='Submitted')throw Error('Duplicate matches accepted');
+LHDN.call=async()=>correct;
+await fetchDetails(co,inv);
+if(inv.lhdn.status!=='Valid'||inv.lhdn.longId!=='LINK1')throw Error('Valid matching details ignored');
+applySummary(inv,{...correct,status:'Cancelled'});
+if(inv.lhdn.status!=='Cancelled'||inv.lhdn.longId)throw Error('Cancelled QR link retained');
+LHDN.call=originalCall;
+})().catch(e=>{console.error(e);process.exitCode=1});
+"""
+    run("node","-",input=fixture+js+tests,text=True)
+    print("MYR_INVOICE_RECEIPT_GUARDS_OK",flush=True)
+
 def main():
     for p in sorted((ROOT/"vps/backend").rglob("*.py")):
         ast.parse(p.read_text(),filename=str(p))
@@ -372,6 +415,7 @@ def main():
     dual_lhdn_check()
     direct_pilot_ui_check()
     premium_lhdn_check()
+    invoice_receipt_check()
     run(sys.executable,"-B",ROOT/"vps/check_legacy_deployment_guard.py")
     run(sys.executable,"-B",ROOT/"vps/check_validation_redaction.py")
     run(sys.executable,"-B",ROOT/"vps/check_security_regression.py")
