@@ -1,5 +1,5 @@
 """Connection-only central LHDN pilot. Never submits documents."""
-import json, os, re, ssl, stat, time, fcntl
+import json, os, re, ssl, stat, time, fcntl, math
 from pathlib import Path
 from urllib.request import Request, build_opener, HTTPSHandler, HTTPRedirectHandler, ProxyHandler
 from urllib.error import HTTPError, URLError
@@ -15,9 +15,16 @@ def private_text(name):
         text=f.read(65537)
         if len(text)>65536:raise ValueError("Configuration too large")
         return text
+def unique_object(items):
+    result={}
+    for k,v in items:
+        if k in result:raise ValueError("Duplicate configuration property")
+        result[k]=v
+    return result
+
 def local_config():
     try:
-        d=json.loads(private_text("lhdn-intermediary-profile.json"))
+        d=json.loads(private_text("lhdn-intermediary-profile.json"),object_pairs_hook=unique_object)
         return d if isinstance(d,dict) else {}
     except (OSError,ValueError,TypeError):return {}
 def public_identity():
@@ -35,8 +42,10 @@ def bridge(payload,timeout=6):
         req=Request(URL,data=json.dumps(payload).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json","Accept":"application/json"},method="POST")
         opener=build_opener(ProxyHandler({}),NoRedirect(),HTTPSHandler(context=ssl.create_default_context()))
         try:
-            with opener.open(req,timeout=timeout) as res:code=res.status;d=json.loads(res.read(8192))
-        except HTTPError as exc:code=exc.code;d=json.loads(exc.read(8192))
+            with opener.open(req,timeout=timeout) as res:code=res.status;raw=res.read(8193)
+        except HTTPError as exc:code=exc.code;raw=exc.read(8193)
+        if len(raw)>8192:raise ValueError("Oversized bridge response")
+        d=json.loads(raw,object_pairs_hook=unique_object)
         if not isinstance(d,dict):raise ValueError("Invalid response")
         return code,d
     except (OSError,URLError,ValueError,TypeError):return 503,{"ok":False,"code":"bridge_unavailable"}
@@ -63,7 +72,9 @@ def claim_slot():
             fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
             old=f.read(100).strip()
             now=time.time()
-            if old and now-float(old)<20:return False
+            if old:
+                previous=float(old)
+                if not math.isfinite(previous) or previous>now or now-previous<20:return False
             f.seek(0);f.truncate();f.write(str(now));f.flush();os.fsync(f.fileno())
             return True
     except (OSError,ValueError):return False

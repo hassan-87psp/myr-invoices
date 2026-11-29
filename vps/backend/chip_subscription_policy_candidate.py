@@ -75,6 +75,7 @@ def paid_period(intent,verified,*,live_enabled=False):
     """Only trusted server verification may enter this decision function."""
     if live_enabled is not True:raise ValueError("Live activation disabled")
     if intent.get("mode")!="live" or verified.get("is_test") is not False:raise ValueError("Test payment rejected")
+    if intent.get("currency")!="MYR":raise ValueError("Intent currency mismatch")
     if intent.get("provider_id")!=verified.get("provider_id") or not isinstance(intent.get("provider_id"),UUID):
         raise ValueError("Purchase identity mismatch")
     if verified.get("status")!="paid" or verified.get("marked_as_paid") is not False or verified.get("is_outgoing") is not False:
@@ -115,10 +116,14 @@ if __name__=="__main__":
     assert next_charge(sub,a,gateway_approved=True,live_enabled=True)["action"]=="not_due"
     assert next_charge(sub,date(2026,3,1),gateway_approved=True,live_enabled=True)["action"]=="manual_review_overdue"
     pid=uuid4()
-    i=dict(mode="live",plan="Pro",amount_sen=1900,provider_id=pid,period_start=b,
+    i=dict(mode="live",plan="Pro",currency="MYR",amount_sen=1900,provider_id=pid,period_start=b,
            period_end=date(2026,3,31),anchor_day=31,seats_fit=True)
     v=dict(is_test=False,provider_id=pid,status="paid",marked_as_paid=False,is_outgoing=False,amount_sen=1900,currency="MYR")
     assert paid_period(i,v,live_enabled=True)["plan"]=="Pro"
+    for currency in (None,"USD"):
+        try:paid_period({**i,"currency":currency},v,live_enabled=True)
+        except ValueError:pass
+        else:raise AssertionError("Wrong intent currency accepted")
     for bad in (dict(is_test=True),dict(is_test=None),dict(status="pending_charge"),dict(marked_as_paid=True),
                 dict(is_outgoing=True),dict(amount_sen=1899),dict(amount_sen=1900.0),dict(currency="USD"),dict(provider_id=uuid4())):
         try:paid_period(i,{**v,**bad},live_enabled=True)

@@ -406,6 +406,31 @@ if(requestedUrl!=='https://deployment.invalid/api/lhdn/probe')throw Error('Trust
     run("node","-",input=fixture+js+tests,text=True)
     print("MYR_INVOICE_RECEIPT_GUARDS_OK",flush=True)
 
+def cancellation_frontend_check():
+    html=(ROOT/"index.html").read_text()
+    js=html[html.index("async function doCancel(id)"):html.index("function adjModal(id,type='02')")]
+    fixture=r"""
+const inv={id:'i',number:'INV1',lhdn:{uuid:'DOC1',status:'Valid',longId:'LONG1'}};
+const co={id:'c',invoices:[inv]};const CO=()=>co,BUSY=new Set();
+let allowed=true,hours=1,calls=0,reply;
+const can=()=>allowed,hoursLeft=()=>hours,val=()=> 'Wrong details',toast=()=>{},closeModal=()=>{},tl=()=>{},audit=()=>{},save=()=>{},rerender=()=>{};
+const LHDN={call:async()=>{calls++;return reply}};
+"""
+    tests=r"""
+(async()=>{
+allowed=false;await doCancel('i');if(calls)throw Error('Unauthorized cancellation');
+allowed=true;hours=0;await doCancel('i');if(calls)throw Error('Expired cancellation');
+hours=1;reply={uuid:'OTHER',status:'Cancelled'};await doCancel('i');
+if(inv.lhdn.status!=='Valid'||inv.lhdn.longId!=='LONG1')throw Error('Wrong cancellation receipt');
+reply={uuid:'DOC1',status:'Cancelled',error:{code:'Invalid'}};await doCancel('i');
+if(inv.lhdn.status!=='Valid')throw Error('Provider error accepted');
+reply={uuid:'DOC1',status:'Cancelled'};await doCancel('i');
+if(inv.lhdn.status!=='Cancelled'||inv.lhdn.longId||BUSY.size)throw Error('Confirmed cancellation state');
+})().catch(e=>{console.error(e);process.exitCode=1});
+"""
+    run("node","-",input=fixture+js+tests,text=True)
+    print("MYR_CANCELLATION_RECEIPT_OFFLINE_OK",flush=True)
+
 def main():
     for p in sorted((ROOT/"vps/backend").rglob("*.py")):
         ast.parse(p.read_text(),filename=str(p))
@@ -425,11 +450,14 @@ def main():
     direct_pilot_ui_check()
     premium_lhdn_check()
     invoice_receipt_check()
+    cancellation_frontend_check()
     run(sys.executable,"-B",ROOT/"vps/check_legacy_deployment_guard.py")
     run(sys.executable,"-B",ROOT/"vps/check_validation_redaction.py")
     run(sys.executable,"-B",ROOT/"vps/check_security_regression.py")
     run(sys.executable,"-B",ROOT/"vps/check_public_seo.py")
     run(sys.executable,"-B",ROOT/"vps/backend/check_private_reliability.py","--selftest")
+    run(sys.executable,"-B",ROOT/"vps/backend/check_phase1_reliability.py")
+    run(sys.executable,"-B",ROOT/"vps/backend/check_lhdn_candidate.py")
     run(sys.executable,"-B",ROOT/"vps/backend/check_pilot_preflight.py","--selftest")
     run("node",ROOT/"vps/check_account_link_scope.mjs")
     run("node",ROOT/"vps/check_invoice_rounding.mjs")
@@ -437,7 +465,7 @@ def main():
     # Explicit offline-only tests. No dynamic discovery or database-dependent test execution.
     for name in ("chip_subscription_policy_candidate.py","chip_billing_view_candidate.py","chip_revenue_report_candidate.py",
                  "lhdn_protocol_candidate.py","lhdn_ubl_candidate.py","lhdn_saved_invoice_candidate.py",
-                 "lhdn_lifecycle_candidate.py","lhdn_readiness_candidate.py","lhdn_sandbox_poll_candidate.py","lhdn_direct_candidate.py"):
+                 "lhdn_lifecycle_candidate.py","lhdn_rejection_candidate.py","lhdn_readiness_candidate.py","lhdn_sandbox_poll_candidate.py","lhdn_direct_candidate.py"):
         run(sys.executable,"-B",ROOT/"vps/backend"/name)
     print("MYR_OFFLINE_RELEASE_GATE_OK",flush=True)
 if __name__=="__main__":main()

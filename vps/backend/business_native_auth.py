@@ -7,7 +7,7 @@ from uuid import UUID,uuid4
 from threading import Lock
 from time import monotonic
 from collections import OrderedDict
-from urllib.request import Request as URLRequest,build_opener,HTTPRedirectHandler
+from urllib.request import Request as URLRequest,build_opener,HTTPRedirectHandler,ProxyHandler
 import json, re, ipaddress, os
 from fastapi import APIRouter,Depends,HTTPException,Request,Response
 from pydantic import BaseModel,Field
@@ -97,9 +97,11 @@ def sender():
         req=URLRequest(ORIGIN+"/functions/v1/myr-transactional-mail",data=body,
             headers={"X-MYR-Mail-Secret":key,"Content-Type":"application/json"},method="POST")
         try:
-            with build_opener(NoRedirect()).open(req,timeout=40) as res:
-                result=json.loads(res.read(8192))
-                if res.status!=200 or result.get("accepted") is not True:
+            with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=40) as res:
+                raw=res.read(8193)
+                if len(raw)>8192:raise ValueError()
+                result=json.loads(raw)
+                if res.status!=200 or not isinstance(result,dict) or result.get("accepted") is not True:
                     raise ValueError()
         except (OSError,ValueError):
             raise HTTPException(503,"Account email delivery unavailable") from None

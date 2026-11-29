@@ -27,7 +27,7 @@ def activate(conn,actor,iid,verified,today,*,live_enabled=False):
     # Replays still require the same authoritative provider proof; never extend twice.
     seats=conn.execute("""SELECT count(*) FROM myr_native.company_members
       WHERE company_id=%s AND status IN ('active','invited')""",(cid,)).fetchone()[0]
-    paid_period(dict(mode="live",provider_id=pid,plan=plan,amount_sen=amount,period_start=start,period_end=end,
+    paid_period(dict(mode="live",provider_id=pid,plan=plan,currency=currency,amount_sen=amount,period_start=start,period_end=end,
                      anchor_day=anchor,seats_fit=state=="paid" or seats<={"Starter":1,"Pro":3,"Business":10}[plan]),
                 verified,live_enabled=True)
     if state=="paid":
