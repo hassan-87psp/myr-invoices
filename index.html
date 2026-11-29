@@ -4631,7 +4631,7 @@ async function submitInvoice(id){const co=CO();const inv=co.invoices.find(i=>i.i
  if(BUSY.has(id))return;
  const pl=planOf(co);if(usageNow(co)>=pl.docs)return toast('Monthly document limit reached for the '+pl.id+' plan. Upgrade in Billing.','err');
  let built;try{built=await buildPayload(inv,co)}catch(e){return toast(e.message,'err')}
- if(CO()?.id!==co.id || BUSY.has(id))return;
+ if(CO()?.id!==co.id || BUSY.has(id) || co.invoices.find(i=>i.id===id)!==inv || ['Submitted','Valid','Cancelled'].includes(inv.lhdn.status))return;
  if(myrECUncertain(inv))return toast('Check the previous submission in MyInvois before sending this invoice again.','warn');
  const last=inv.lhdn.attempts[inv.lhdn.attempts.length-1];
  if(last&&last.hash===built.payload.documents[0].documentHash&&last.result==='accepted')return toast('Identical document already accepted — refreshing status instead.','warn'),refreshStatus(id);
@@ -4654,14 +4654,14 @@ async function pollStatus(id,companyId){for(const ms of [3000,5000,8000,13000,21
 async function refreshStatus(id,quiet){const co=CO();const inv=co.invoices.find(i=>i.id===id);if(!inv)return;
  if(!inv.lhdn.submissionUid&&!inv.lhdn.uuid)return toast('Nothing to reconcile yet.','warn');
  try{if(inv.lhdn.submissionUid){const s=await LHDN.call(co,'GET','/api/v1.0/documentsubmissions/'+encodeURIComponent(inv.lhdn.submissionUid)+'?pageNo=1&pageSize=100',null,inv.id);const matches=(s?.documentSummary||[]).filter(row=>row.submissionUid===inv.lhdn.submissionUid && row.internalId===inv.number && row.issuerTin===co.tin && row.uuid && (!inv.lhdn.uuid||row.uuid===inv.lhdn.uuid));
-  if(matches.length!==1)throw new Error('MyInvois returned no unique match for this invoice.');
+  if(s?.submissionUid!==inv.lhdn.submissionUid || matches.length!==1 || !['Submitted','Valid','Invalid','Cancelled'].includes(matches[0].status))throw new Error('MyInvois returned no unique match for this invoice.');
   const doc=matches[0];if(doc)applySummary(inv,doc)}
   if(['Invalid','Valid'].includes(inv.lhdn.status)&&inv.lhdn.uuid)await fetchDetails(co,inv);
   if(!quiet)toast('Official status: '+(inv.lhdn.status==='Submitted'?'Processing':inv.lhdn.status));
  }catch(e){tl(inv,'Status check failed: '+e.message);if(!quiet)toast(e.message,'err')}
  save();rerender()}
-function applySummary(inv,doc){const st=doc.status==='Submitted'?'Submitted':doc.status;if(st&&st!==inv.lhdn.status){inv.lhdn.status=st;tl(inv,'Official LHDN status: '+st)}if(!inv.lhdn.uuid&&doc.uuid)inv.lhdn.uuid=doc.uuid;if(doc.longId)inv.lhdn.longId=doc.longId;if(doc.dateTimeValidated)inv.lhdn.validatedAt=doc.dateTimeValidated;if(st==='Valid'){inv.lhdn.errors=[];inv.appStatus='Submitted'}if(st==='Invalid')inv.appStatus='Ready'}
-async function fetchDetails(co,inv){try{const d=await LHDN.call(co,'GET','/api/v1.0/documents/'+encodeURIComponent(inv.lhdn.uuid)+'/details',null,inv.id);if(d?.longId)inv.lhdn.longId=d.longId;if(d?.dateTimeValidated)inv.lhdn.validatedAt=d.dateTimeValidated;if(d?.status){const st=d.status;if(st!==inv.lhdn.status){inv.lhdn.status=st;tl(inv,'Official LHDN status: '+st)}}
+function applySummary(inv,doc){const st=doc.status==='Submitted'?'Submitted':doc.status;if(st&&st!==inv.lhdn.status){inv.lhdn.status=st;tl(inv,'Official LHDN status: '+st)}if(!inv.lhdn.uuid&&doc.uuid)inv.lhdn.uuid=doc.uuid;if(st==='Valid'&&typeof doc.longId==='string'&&doc.longId)inv.lhdn.longId=doc.longId;else if(st!=='Valid')inv.lhdn.longId='';if(doc.dateTimeValidated)inv.lhdn.validatedAt=doc.dateTimeValidated;if(st==='Valid'){inv.lhdn.errors=[];inv.appStatus='Submitted'}if(st==='Invalid')inv.appStatus='Ready'}
+async function fetchDetails(co,inv){try{const d=await LHDN.call(co,'GET','/api/v1.0/documents/'+encodeURIComponent(inv.lhdn.uuid)+'/details',null,inv.id);if(!d||d.uuid!==inv.lhdn.uuid||d.submissionUid!==inv.lhdn.submissionUid||d.internalId!==inv.number||d.issuerTin!==co.tin||!['Submitted','Valid','Invalid','Cancelled'].includes(d.status))throw new Error('MyInvois document details do not match this invoice.');if(d.status==='Valid'&&typeof d.longId==='string'&&d.longId)inv.lhdn.longId=d.longId;else if(d.status!=='Valid')inv.lhdn.longId='';if(d.dateTimeValidated)inv.lhdn.validatedAt=d.dateTimeValidated;if(d.status){const st=d.status;if(st!==inv.lhdn.status){inv.lhdn.status=st;tl(inv,'Official LHDN status: '+st)}}
  if(inv.lhdn.status==='Invalid'){const steps=d?.validationResults?.validationSteps||[];inv.lhdn.errors=steps.filter(s=>s.status==='Invalid').flatMap(s=>flattenErr(s.error,s.name));inv.appStatus='Ready'}}catch(e){}}
 
 /* ================= Cloud (Supabase) data layer ================= */
