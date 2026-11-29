@@ -54,6 +54,9 @@ def direct_pilot_operation(request,body):
             def owner_check(candidate,owner,version):
                 return (candidate==scope and str(owner)==str(profile["id"])
                         and type(version) is int and version==row[2])
+            if body.get("action") in ("submit_invoice", "invoice_status", "refresh_invoice"):
+                from direct_sandbox_documents import handle
+                return handle(conn, scope, profile["id"], row[2], body, pilot.vault())
             result=pilot.handle(scope,profile["id"],row[2],body,approve=owner_check)
             return {**result,"secret_expiry_optional":True}
         except (ValueError,TypeError,KeyError):

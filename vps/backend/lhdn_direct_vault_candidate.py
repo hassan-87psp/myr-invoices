@@ -100,6 +100,17 @@ class Vault:
         finally:
             try:os.unlink(tmp,dir_fd=fd)
             except FileNotFoundError:pass
+    @contextlib.contextmanager
+    def document_session(self, scope, now):
+        from lhdn_direct_candidate import DirectSession
+        with self._locked(scope) as (fd, name):
+            record = self._read(fd, name, scope)
+            status = self._status(record, now)
+            require(status["status"] == "pending_identity_review"
+                    and status.get("tin_brn_lookup_verified")
+                    and not status.get("verification_review_required"), "Verify credentials first")
+            yield DirectSession(scope.tenant, record["client_id"], record["client_secret"])
+
     def _revision(self,data,expected):
         require(type(expected) is int and expected>=0 and expected==(data["revision"] if data else 0),"Credential revision changed")
     def stage(self,scope,client_id,client_secret,expiry,expected,now):

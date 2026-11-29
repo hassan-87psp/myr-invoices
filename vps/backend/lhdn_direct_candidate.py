@@ -21,7 +21,7 @@ def credentials(client_id,client_secret):
 
 def transport(method,path,headers,body=None):
     # Fixed provider, HTTPS, no proxy, no redirects; never log request/response.
-    require(path=="/connect/token" or re.fullmatch(r"/api/v1\.0/taxpayer/validate/[A-Z]{1,3}[0-9]{1,20}\?idType=BRN&idValue=[A-Z0-9-]{1,40}",path),"Unexpected provider path")
+    require((method=="POST" and path in ("/connect/token","/api/v1.0/documentsubmissions/")) or (method=="GET" and re.fullmatch(r"/api/v1\.0/documentsubmissions/[A-Za-z0-9_-]{1,256}\?pageNo=1&pageSize=10",path)) or method=="GET" and re.fullmatch(r"/api/v1\.0/taxpayer/validate/[A-Z]{1,3}[0-9]{1,20}\?idType=BRN&idValue=[A-Z0-9-]{1,40}",path),"Unexpected provider path")
     req=Request(BASE+path,data=body,headers=headers,method=method)
     opener=build_opener(ProxyHandler({}),NoRedirect(),HTTPSHandler(context=ssl.create_default_context()))
     try:
@@ -87,6 +87,19 @@ class DirectSession:
         except (KeyError,ValueError,TypeError,AttributeError):return "invalid_provider_response"
         self._token=Token(token,now+ttl)
         return "login_verified"
+    def document_request(self, method, path, payload=None):
+        require(self._token is not None, "Sandbox token required")
+        headers = {"Authorization": "Bearer " + self._token.value, "Accept": "application/json"}
+        body = None
+        if payload is not None:
+            headers["Content-Type"] = "application/json"
+            body = json.dumps(payload, separators=(",", ":")).encode()
+        status, raw = self._call(method, path, headers, body)
+        try:
+            return status, json.loads(raw, object_pairs_hook=_unique_object)
+        except (ValueError, TypeError, RecursionError):
+            return status, None
+
     def probe(self,tin,brn):
         require(isinstance(tin,str) and re.fullmatch(r"[A-Z]{1,3}[0-9]{1,20}",tin),"Invalid TIN")
         require(isinstance(brn,str) and re.fullmatch(r"[A-Z0-9-]{1,40}",brn),"Invalid BRN")

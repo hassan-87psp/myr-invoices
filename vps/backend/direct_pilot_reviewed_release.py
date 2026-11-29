@@ -21,7 +21,9 @@ APPROVAL=CONFIG/"direct-erp-guard-approved-commit"
 PY=HOME/"myr-venv/bin/python"
 WEB=Path("/var/www/myrinvoice.com/auto")
 FILES=("lhdn_direct_sidecar_candidate.py","lhdn_direct_pilot_candidate.py",
-       "lhdn_direct_vault_candidate.py","lhdn_direct_candidate.py","lhdn_protocol_candidate.py")
+       "lhdn_direct_vault_candidate.py","lhdn_direct_candidate.py","lhdn_protocol_candidate.py",
+       "direct_sandbox_documents.py","lhdn_lifecycle_candidate.py",
+       "lhdn_saved_invoice_candidate.py","lhdn_ubl_candidate.py")
 ROUTE="/api/myr/lhdn/direct-pilot"
 
 def require(ok,msg):
