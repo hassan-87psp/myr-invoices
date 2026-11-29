@@ -430,6 +430,8 @@ def main():
     run(sys.executable,"-B",ROOT/"vps/check_security_regression.py")
     run(sys.executable,"-B",ROOT/"vps/check_public_seo.py")
     run(sys.executable,"-B",ROOT/"vps/backend/check_private_reliability.py","--selftest")
+    run(sys.executable,"-B",ROOT/"vps/backend/check_phase1_reliability.py")
+    run(sys.executable,"-B",ROOT/"vps/backend/check_lhdn_candidate.py")
     run(sys.executable,"-B",ROOT/"vps/backend/check_pilot_preflight.py","--selftest")
     run("node",ROOT/"vps/check_account_link_scope.mjs")
     run("node",ROOT/"vps/check_invoice_rounding.mjs")
@@ -437,7 +439,7 @@ def main():
     # Explicit offline-only tests. No dynamic discovery or database-dependent test execution.
     for name in ("chip_subscription_policy_candidate.py","chip_billing_view_candidate.py","chip_revenue_report_candidate.py",
                  "lhdn_protocol_candidate.py","lhdn_ubl_candidate.py","lhdn_saved_invoice_candidate.py",
-                 "lhdn_lifecycle_candidate.py","lhdn_readiness_candidate.py","lhdn_sandbox_poll_candidate.py","lhdn_direct_candidate.py"):
+                 "lhdn_lifecycle_candidate.py","lhdn_rejection_candidate.py","lhdn_readiness_candidate.py","lhdn_sandbox_poll_candidate.py","lhdn_direct_candidate.py"):
         run(sys.executable,"-B",ROOT/"vps/backend"/name)
     print("MYR_OFFLINE_RELEASE_GATE_OK",flush=True)
 if __name__=="__main__":main()
