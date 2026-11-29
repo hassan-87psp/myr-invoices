@@ -45,6 +45,11 @@ def direct_pilot_operation(request,body):
             AND c.data->>'vpsSyntheticWriteTest' IS DISTINCT FROM 'true'
             FOR SHARE OF u""",(profile["id"],cid)).fetchone()
         if not row:raise HTTPException(404,"Company unavailable")
+        # Owner login and a TIN/BRN lookup are not proof of provider issuer binding.
+        # Keep document operations closed until a separately reviewed issuer-bound
+        # acceptance release is available. Connection setup remains self-service.
+        if body.get("action") in ("submit_invoice", "invoice_status", "refresh_invoice"):
+            raise HTTPException(409,"Sandbox invoice operations are not released")
         try:
             scope=Scope(str(cid),row[0],row[1])
             # The owner and active company were verified from the server-side
@@ -54,9 +59,6 @@ def direct_pilot_operation(request,body):
             def owner_check(candidate,owner,version):
                 return (candidate==scope and str(owner)==str(profile["id"])
                         and type(version) is int and version==row[2])
-            if body.get("action") in ("submit_invoice", "invoice_status", "refresh_invoice"):
-                from direct_sandbox_documents import handle
-                return handle(conn, scope, profile["id"], row[2], body, pilot.vault())
             result=pilot.handle(scope,profile["id"],row[2],body,approve=owner_check)
             return {**result,"secret_expiry_optional":True}
         except (ValueError,TypeError,KeyError):
@@ -141,6 +143,13 @@ if __name__ == "__main__":
             assert owner_check(scope,owner,4) is False
             assert result["available"] is False and result["submission_enabled"] is False
             handle.reset_mock()
+            with patch.object(pilot, "vault", side_effect=AssertionError("Vault must not open")) as vault:
+                for action in ("submit_invoice", "invoice_status", "refresh_invoice"):
+                    try:direct_pilot_operation(request,{**body,"action":action})
+                    except HTTPException as e:assert e.status_code==409
+                    else:raise AssertionError("Unreleased invoice operation accepted")
+                vault.assert_not_called()
+                handle.assert_not_called()
             conn.execute.return_value.fetchone.return_value=None
             try:direct_pilot_operation(request,body)
             except HTTPException as e:assert e.status_code==404
