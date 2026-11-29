@@ -1,7 +1,7 @@
 """Offline regression tests for the Phase 1 reliability review. No provider or DB calls."""
 import ast, json, tempfile, unittest, os, time
 from pathlib import Path
-from unittest.mock import patch, Mock
+from unittest.mock import patch, Mock, MagicMock
 import business_lhdn as central
 import native_backup as backup
 
@@ -20,7 +20,7 @@ class Tests(unittest.TestCase):
             self.assertTrue(central.claim_slot())
             self.assertFalse(central.claim_slot())
     def test_bridge_rejects_oversized_or_ambiguous_response(self):
-        fake=Mock()
+        fake=MagicMock()
         fake.open.return_value.__enter__.return_value.status=200
         res=fake.open.return_value.__enter__.return_value
         with patch.object(central,"private_text",return_value="a"*64),patch.object(central,"build_opener",return_value=fake):
@@ -56,7 +56,7 @@ class Tests(unittest.TestCase):
         node=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=="sender")
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);key=root/"supabase-mail-api-secret";key.write_text("a"*64);key.chmod(0o600)
-            opener=Mock();build=Mock(return_value=opener)
+            opener=MagicMock();build=Mock(return_value=opener)
             res=opener.open.return_value.__enter__.return_value;res.status=200
             env=dict(CONFIG=root,ORIGIN="https://synthetic.invalid",os=os,re=re,json=json,HTTPException=HTTPException,URLRequest=Request,ProxyHandler=ProxyHandler,NoRedirect=NoRedirect,build_opener=build,production_release=lambda:True)
             exec(compile(ast.Module(body=[node],type_ignores=[]),"<sender>","exec"),env)
