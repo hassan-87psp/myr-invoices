@@ -457,6 +457,7 @@ def main():
     run(sys.executable,"-B",ROOT/"vps/check_public_seo.py")
     run(sys.executable,"-B",ROOT/"vps/backend/check_private_reliability.py","--selftest")
     run(sys.executable,"-B",ROOT/"vps/backend/check_phase1_reliability.py")
+    run(sys.executable,"-B",ROOT/"vps/backend/check_direct_sidecar_offline.py")
     run(sys.executable,"-B",ROOT/"vps/backend/check_lhdn_candidate.py")
     run(sys.executable,"-B",ROOT/"vps/backend/check_pilot_preflight.py","--selftest")
     run("node",ROOT/"vps/check_account_link_scope.mjs")
