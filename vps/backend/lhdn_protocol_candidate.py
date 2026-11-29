@@ -137,6 +137,14 @@ def cancellation_request(receipt,status,validated_at,now,reason,window_hours=72)
     text_value(reason,300)
     return "/api/v1.0/documents/state/"+identifier(receipt.uuid)+"/state",{"status":"cancelled","reason":reason}
 
+def parse_cancellation(http_status,response,receipt):
+    """A successful HTTP status alone cannot confirm a cancellation."""
+    require(type(receipt) is Receipt,"Trusted receipt required")
+    require(http_status==200 and isinstance(response,dict),"Cancellation outcome requires reconciliation")
+    require(response.get("uuid")==identifier(receipt.uuid),"Cancellation UUID mismatch")
+    require(response.get("status")=="Cancelled" and not response.get("error"),"Cancellation not confirmed")
+    return {"status":"Cancelled","uuid":receipt.uuid,"verification_url":None}
+
 def retry_after(header,now=None):
     """Never shorten provider wait; conservative fallback for missing/invalid headers."""
     now=now or datetime.now(timezone.utc)
@@ -169,6 +177,11 @@ class ContractTests(unittest.TestCase):
     def setUp(self):
         self.receipt=Receipt("SUB123","UUID123","INV-1")
         self.row={"uuid":"UUID123","submissionUid":"SUB123","internalId":"INV-1","issuerTin":"C1234567890","status":"Valid","longId":"LONG123","dateTimeValidated":"2026-11-26T00:00:00Z"}
+    def test_cancellation_receipt(self):
+        valid={"uuid":"UUID123","status":"Cancelled"}
+        self.assertEqual(parse_cancellation(200,valid,self.receipt),{"status":"Cancelled","uuid":"UUID123","verification_url":None})
+        for code,data in [(202,valid),(200,{}),(200,{**valid,"uuid":"OTHER"}),(200,{**valid,"status":"Valid"}),(200,{**valid,"error":{"code":"IncorrectState"}})]:
+            with self.assertRaises(ValueError):parse_cancellation(code,data,self.receipt)
     def test_tin(self):
         self.assertEqual(tin_validation_path("C1234567890","BRN","123456789012"),"/api/v1.0/taxpayer/validate/C1234567890?idType=BRN&idValue=123456789012")
         self.assertEqual(validation_result(404),"identity_not_matched")
