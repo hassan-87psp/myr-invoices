@@ -14,9 +14,10 @@ from lhdn_protocol_candidate import require
 
 UTC=dt.timezone.utc
 ROOT=Path.home()/".local/share/myrinvoice/direct-erp-vault"
+CONFIG=Path.home()/".config/myrinvoice"
 def now():return dt.datetime.now(UTC)
 
-def vault():return Vault.from_private_key(ROOT,central.CONFIG)
+def vault():return Vault.from_private_key(ROOT,CONFIG)
 def unavailable():return {"environment":"sandbox","mode":"direct_erp","available":False,"status":"pilot_unavailable","issuer_binding_verified":False,"submission_enabled":False}
 def provider(scope,client_id,client_secret):
     return DirectSession(scope.tenant,client_id,client_secret).probe(scope.tin,scope.brn)
@@ -67,6 +68,16 @@ class PilotTests(unittest.TestCase):
         return handle(self.s,self.owner,self.version,{"action":action,"p_company_id":self.s.tenant,"p_version":self.version,**data},self.approve,self.open,self.probe,lambda:self.t)
     def save(self,**changes):
         return self.call("save",**({"revision":0,"client_id":"synthetic-id","client_secret":"synthetic-secret","expiry":"2027-11-28","consent":True}|changes))
+    def test_default_vault_loader_uses_private_key_directory(self):
+        from unittest.mock import patch
+        root=Path(self.tmp.name)/"records"
+        config=Path(self.tmp.name)/"config"
+        root.mkdir(mode=0o700);config.mkdir(mode=0o700)
+        key=config/"direct-erp-vault.key"
+        fd=os.open(key,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+        with os.fdopen(fd,"wb") as f:f.write(os.urandom(32))
+        with patch.dict(globals(),{"ROOT":root,"CONFIG":config}):
+            self.assertEqual(vault().status(self.s,self.t)["status"],"not_configured")
     def test_missing_owner_check_unavailable(self):
         self.assertFalse(handle(self.s,self.owner,self.version,{"action":"status","p_company_id":self.s.tenant,"p_version":self.version})["available"])
         self.open.assert_not_called()
