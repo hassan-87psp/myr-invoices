@@ -358,12 +358,12 @@ def invoice_receipt_check():
     html=(ROOT/"index.html").read_text()
     js=html[html.index("const LHDN={base("):html.index("/* ================= Cloud (Supabase) data layer")]
     fixture=r"""
-const CLOUD=false,SB=null,CFG={};
+let CLOUD=false,SB=null;const CFG={};
 const inv={id:'invoice-1',number:'INV-1',appStatus:'Submitted',lhdn:{status:'Submitted',uuid:'DOC1',submissionUid:'SUB1',longId:'',attempts:[],errors:[]}};
 const co={id:'company-1',tin:'C1234567890',invoices:[inv],lhdn:{proxyUrl:'https://synthetic.invalid',env:'sandbox',incidents:[]}};
-let current=co, calls=0, response, networkFailure=false, timers=0;
+let current=co, calls=0, response, networkFailure=false, timers=0, requestedUrl, requestedOptions;
 const CO=()=>current, toast=()=>{}, tl=()=>{}, save=()=>{}, rerender=()=>{}, sleep=async()=>{timers++};
-const fetch=async()=>{calls++;if(networkFailure)throw Error('offline');return response};
+const fetch=async(url,options)=>{calls++;requestedUrl=url;requestedOptions=options;if(networkFailure)throw Error('offline');return response};
 """
     tests=r"""
 (async()=>{
@@ -392,6 +392,15 @@ if(inv.lhdn.status!=='Valid'||inv.lhdn.longId!=='LINK1')throw Error('Valid match
 applySummary(inv,{...correct,status:'Cancelled'});
 if(inv.lhdn.status!=='Cancelled'||inv.lhdn.longId)throw Error('Cancelled QR link retained');
 LHDN.call=originalCall;
+CLOUD=true;CFG.supabaseUrl='https://trusted.invalid';CFG.supabaseAnonKey='synthetic-public';
+SB={auth:{getSession:async()=>({data:{session:{access_token:'synthetic-token'}}})}};
+co.lhdn.proxyUrl='https://untrusted.invalid';
+response={ok:true,status:200,text:async()=>'{"ok":true}'};
+await LHDN.call(co,'GET','/probe',null,inv.id);
+if(requestedUrl!=='https://trusted.invalid/functions/v1/lhdn/lhdn/probe'||requestedOptions.redirect!=='error'||requestedOptions.headers.Authorization!=='Bearer synthetic-token')throw Error('Untrusted backend override or unsafe redirect');
+CFG.lhdnFunctionUrl='https://deployment.invalid/api';
+await LHDN.call(co,'GET','/probe',null,inv.id);
+if(requestedUrl!=='https://deployment.invalid/api/lhdn/probe')throw Error('Trusted deployment override ignored');
 })().catch(e=>{console.error(e);process.exitCode=1});
 """
     run("node","-",input=fixture+js+tests,text=True)
